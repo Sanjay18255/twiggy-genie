@@ -1,0 +1,62 @@
+"""One FastAPI service: REST API + /mcp (Streamable HTTP, stateless) + Genie web app."""
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from mcp.server.transport_security import TransportSecuritySettings
+
+from app.api import router
+from app.db import session_scope
+from app.mcp_server import mcp
+from app.security import user_for_token
+from app.seed import seed
+
+# Stateless + JSON responses: every MCP request stands alone, so any instance can serve it after a restart.
+mcp_app = mcp.streamable_http_app(
+    streamable_http_path="/mcp", stateless_http=True, json_response=True,
+    # Host-header checks are for local servers reachable from a browser; /mcp needs a bearer token anyway.
+    transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+)
+
+
+class BearerAuthMiddleware:
+    """Reject /mcp requests without a valid user token before they reach the MCP server."""
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if scope["type"] == "http" and scope["path"].rstrip("/") == "/mcp" and scope["method"] != "OPTIONS":
+            auth = dict(scope["headers"]).get(b"authorization", b"").decode()
+            token = auth[7:].strip() if auth.lower().startswith("bearer ") else None
+            with session_scope() as s:
+                ok = user_for_token(s, token) is not None
+            if not ok:
+                resp = JSONResponse({"error": "unauthorized",
+                                     "message": "Send Authorization: Bearer <token>. Get one from POST /api/eval/token."},
+                                    status_code=401, headers={"WWW-Authenticate": "Bearer"})
+                await resp(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    seed()  # create tables + load dataset on first boot (idempotent)
+    async with mcp.session_manager.run():
+        yield
+
+
+app = FastAPI(title="Twiggy Commerce API + MCP", version="1.0.0", lifespan=lifespan)
+app.include_router(router)
+
+
+@app.get("/healthz")
+def healthz():
+    return {"ok": True}
+
+
+app.add_middleware(BearerAuthMiddleware)
+app.mount("/", mcp_app)  # serves /mcp; FastAPI routes above are matched first
