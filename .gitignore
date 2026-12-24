@@ -10,3 +10,4 @@ eval/results/*.jsonl
 .DS_Store
 data/raw/twiggy_genie_v1/*.csv
 PLAN.md
+eval/results/

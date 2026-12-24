@@ -17,10 +17,11 @@ from sqlalchemy import func, select
 
 from app.config import CHAT_DAILY_LIMIT, CHAT_PER_MINUTE
 from app.db import session_scope
+from app.grounding import Facts
 from app.llm import LLMUnavailable
 from app.mcp_client import TwiggyMCP, connect
 from app.models import ChatMessage, ChatState, Dish, Order, OrderItem, User
-from app.rules import is_no, is_yes, needs_question, read_limits
+from app.rules import asked_quantity, is_no, is_yes, needs_question, read_limits
 from app.services.guardrails import dish_violations
 
 log = logging.getLogger("genie")
@@ -30,7 +31,7 @@ LLM_TOOLS = {"search_restaurants", "get_menu", "add_to_cart", "update_cart_item"
              "preview_order", "track_order", "cancel_order"}  # no place_order
 
 SYSTEM = """You are Genie, Twiggy's food-ordering assistant. Be brief, warm and concrete. Reply in the user's language \
-(English, Hindi or Hinglish), using plain text without markdown.
+(English unless their latest message is in Hindi or Hinglish), using plain text without markdown.
 
 How to work
 - Use the tools for every fact. Never invent a dish, price, ETA, order or status.
@@ -40,8 +41,10 @@ limits), add it, then call preview_order. Do not ask permission to search or to 
 - If they are only browsing, show up to 3 options with price and ETA and do not add anything.
 - To edit, change the current cart below: update_cart_item changes a quantity (0 removes). To swap, look at get_menu for \
 the same restaurant, add the new dish, set the old one to 0. After every edit call preview_order again.
-- If a dish is refused or nothing matches, say why in one sentence and offer up to 3 safe alternatives you found with \
-the tools. Do not add an alternative to a dish they named without asking.
+- If a dish is refused or nothing matches, say why in one sentence and offer up to 3 safe dishes you found with \
+the tools, with prices, in the same reply. Do not ask whether to look for alternatives: look, then show them. Do not add an alternative to a dish they named without asking.
+- "The first one" means the first option in your last message, not the dish they first asked for.
+- If a search finds nothing, search again with fewer filters. Only name dishes and restaurants the tools returned.
 - If a named restaurant does not exist, say so and offer real ones.
 - You cannot place orders. preview_order shows the user a preview, and the app places the order when they reply yes. \
 Never say an order is placed.
@@ -117,7 +120,9 @@ def _hide_unsafe(data: dict, limits: dict) -> dict:
     if "results" in data:
         rs = [{"id": r["id"], "name": r["name"], "cuisine": r["cuisine"], "rating": r["rating"],
                "dishes": slim(r["matching_dishes"], 3)} for r in data["results"]]
-        return {"results": [r for r in rs if r["dishes"]][:8]}
+        rs = [r for r in rs if r["dishes"]][:8]
+        return {"results": rs} if rs else {"results": [], "note": "Nothing safe matched these filters. Search again with fewer "
+                                           "filters before you suggest anything, and tell the user what you could not find."}
     if "dishes" in data:
         r = data["restaurant"]
         return {"restaurant": {k: r[k] for k in ("id", "name", "cuisine", "is_open", "description")},
@@ -193,9 +198,10 @@ async def run_turn(user_id: int, token: str, message: str, mcp_url: str, llm_fac
             # Anything else is a new request or an edit, so the old preview no longer counts.
             _, cart = await call("view_cart")
             question = needs_question(message, not cart["items"], bool(ctx["history"]), ctx["asked"])
-            # Allergies and diet said in chat last until the order is done. "under 300" is only for that request.
-            kept = dict(ctx["limits"]) if cart["items"] or ctx["asked"] else {}
-            if not ctx["asked"]:
+            # Limits said in chat last until the order is placed. Once a dish is in the cart, "under 300" has done its job,
+            # so "make it two" may go above it.
+            kept = dict(ctx["limits"])
+            if cart["items"]:
                 kept.pop("max_total", None)
             limits = read_limits(message, kept)
             await run_sync(lambda: _save_state(user_id, confirmation_id=None, reconfirm_reasons=[], yes_count=0,
@@ -211,6 +217,8 @@ async def run_turn(user_id: int, token: str, message: str, mcp_url: str, llm_fac
                         continue
                     if ev["type"] == "text":
                         said.append(ev["text"])
+                    if ev["type"] == "replace":
+                        said.clear()
                     yield ev
         ok, cart = await mcp.call("view_cart")
         if ok:
@@ -230,6 +238,16 @@ async def _llm_loop(user_id, message, ctx, cart, limits, mcp: TwiggyMCP, call, l
     if limits["allergens"] or limits["diet"] or limits["max_total"]:
         system += (f"\nSaid in chat: avoid {', '.join(limits['allergens']) or 'nothing extra'}; diet {limits['diet'] or 'as profile'}; "
                    f"whole order at most {'₹%d' % limits['max_total'] if limits['max_total'] else 'no limit given'}.")
+    # The quantity said earlier still counts when they pick an alternative, until something is in the cart.
+    said = [message]
+    for role, text in reversed(ctx["history"][-4:]):
+        if role == "genie" and "is placed with" in text:
+            break  # that quantity belonged to an order that is done
+        if role == "user":
+            said.append(text)
+    quantity = next((q for q in map(asked_quantity, said) if q), None)
+    if quantity and not cart["items"]:
+        system += f"\nQuantity they asked for: {quantity}. Use it for the dish they choose, also if it is an alternative."
     if ctx["usual"]:
         system += "\nTheir usual: " + "; ".join(ctx["usual"]) + ". Mention it only if it helps."
     if ctx["asked"]:
@@ -238,18 +256,49 @@ async def _llm_loop(user_id, message, ctx, cart, limits, mcp: TwiggyMCP, call, l
                 for r, t in ctx["history"] if t]
     contents.append(types.Content(role="user", parts=[types.Part(text=message)]))
 
+    facts = Facts(system, message, *(t for _, t in ctx["history"]))
+    facts.learn(cart)
+    rejected = 0
     try:
         llm = llm_factory()
-        for _ in range(MAX_STEPS):
-            parts, spoke = [], False
+        for step in range(MAX_STEPS):
+            if step == MAX_STEPS - 1:  # last chance: answer with what was found instead of searching on
+                tools = []
+                system += "\nYou have no more tool calls. Tell the user now what you could not find and offer the best dishes you saw."
+            parts, spoke, line, bad = [], False, "", None
             async for ev in llm.stream(system, contents, tools):
                 if ev[0] == "text":
-                    spoke = True
-                    yield {"type": "text", "text": ev[1]}
+                    # Text goes out line by line, each one after its prices are checked against the tool results.
+                    line += ev[1]
+                    while "\n" in line and bad is None:
+                        done, line = line.split("\n", 1)
+                        if facts.supports(done):
+                            spoke = True
+                            yield {"type": "text", "text": done + "\n"}
+                        else:
+                            bad = done
                 else:
                     parts = ev[1]
                     yield {"type": "usage", **ev[2]}
+            if line and bad is None:
+                if facts.supports(line):
+                    spoke = True
+                    yield {"type": "text", "text": line}
+                else:
+                    bad = line
             requests = [p.function_call for p in parts if p.function_call]
+            if bad is not None and not requests:
+                log.warning("reply dropped, not backed by a tool result: %s", bad[:200])
+                rejected += 1
+                yield {"type": "replace"}  # the page clears what it has shown of this reply
+                if rejected > 2:
+                    yield {"type": "text", "text": "I couldn't find a good match for that. Which dish or cuisine should I look for?"}
+                    return
+                contents.append(types.Content(role="model", parts=parts))
+                contents.append(types.Content(role="user", parts=[types.Part(text=(
+                    f"[Check by the app, not the user] This line has a dish or price that no tool returned: {bad[:200]!r}. "
+                    "Search with the tools, then answer the user again using only what they return. Do not mention this check."))]))
+                continue
             if not requests:
                 if not spoke:
                     yield {"type": "text", "text": "Sorry, I didn't catch that. Could you say it another way?"}
@@ -273,6 +322,7 @@ async def _llm_loop(user_id, message, ctx, cart, limits, mcp: TwiggyMCP, call, l
                 if ok and isinstance(data, dict) and "subtotal" in data:
                     yield {"type": "cart", "cart": data}
                 result = {"result": _hide_unsafe(data, limits)} if ok else {"error": str(data)}
+                facts.learn(result)
                 replies.append(types.Part(function_response=types.FunctionResponse(id=fc.id, name=fc.name, response=result)))
             contents.append(types.Content(role="user", parts=replies))
         yield {"type": "text", "text": "That took more steps than I expected. Could you tell me the dish or cuisine you want?"}
@@ -295,7 +345,7 @@ async def _guarded_call(name: str, args: dict, limits: dict, call) -> tuple[bool
                 return False, f"[dish_not_allowed] {i['name']} ({i['dish_id']}) in the cart: {why}. Remove it and offer a safe dish."
         if ok and limits["max_total"] and cart["total"] > limits["max_total"]:
             return False, (f"[over_limit] Cart total ₹{cart['total']} is above the ₹{limits['max_total']} the user asked for. "
-                           "Change the cart to fit, or tell the user nothing fits.")
+                           "Change the cart to fit, or tell the user nothing fits and that they can say 'any price' to go above it.")
     try:
         return await call(name, args)
     except Exception:

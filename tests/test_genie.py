@@ -160,3 +160,52 @@ def test_readme_logins_work(base_url):
 def test_uptime_checks_can_use_head(base_url):
     import httpx
     assert httpx.head(f"{base_url}/").status_code == httpx.head(f"{base_url}/healthz").status_code == 200
+
+
+@pytest.mark.parametrize("text,n", [("order 10 paneer biryanis for the office", 10), ("chicken biryani for two", 2), ("two dosas", 2),
+                                    ("something under 300 in 30 minutes", None), ("a dessert under 150", None), ("the first one", None),
+                                    ("dinner for 600", None), ("dinner for ₹600", None)])
+def test_asked_quantity(text, n):
+    from app.rules import asked_quantity
+    assert asked_quantity(text) == n
+
+
+def test_quantity_survives_picking_an_alternative(genie):
+    g = genie()
+    g("order 10 paneer biryanis", "None here. Kadai Paneer instead?")
+    r = g("yes", "ok")
+    assert "Quantity they asked for: 10" in r["llm"].seen[0][0]
+
+
+def test_quantity_does_not_leak_into_the_next_order(genie, mcp_call):
+    g = genie(budget=1500)
+    d = dish(mcp_call, g.token, max_price=300)
+    g(f"order 2 {d['name']}", [("add_to_cart", {"dish_id": d["id"], "quantity": 2})], [("preview_order", {})])
+    assert g("yes")["orders"]
+    assert "Quantity they asked for" not in g("a dosa please", "ok")["llm"].seen[0][0]
+
+
+def test_invented_dishes_never_reach_the_user(genie, mcp_call):
+    g = genie(budget=1500)
+    d = dish(mcp_call, g.token, max_price=300)
+    lie = "Try this:\nButter Chicken from Spice Route, ₹9340"
+    r = g(f"I want {d['name']}", lie, [("search_restaurants", {"max_price": 300})], f"How about {d['name']} for ₹{d['price']}?")
+    assert "9340" not in "".join(e.get("text", "") for e in r["events"])
+    assert any(e["type"] == "replace" for e in r["events"]) and r["text"].endswith(f"₹{d['price']}?")
+    r = g("something else", lie, lie, lie)
+    assert "9340" not in r["text"] and "couldn't find" in r["text"]
+
+
+def test_limits_last_until_the_order(genie, mcp_call):
+    g = genie(budget=1500)
+    d = dish(mcp_call, g.token)
+    g("a snack under 50, no soy", "Nothing under 50. Dosa instead?")
+    r = g("the first one", [("add_to_cart", {"dish_id": d["id"], "quantity": 1})], [("preview_order", {})], "That is above your limit.")
+    assert "avoid soy" in r["llm"].seen[0][0] and not r["done"]["awaiting_yes"]
+    assert read_limits("any price is fine", {"allergens": ["soy"], "max_total": 50}) == {"allergens": ["soy"], "diet": None, "max_total": None}
+
+
+def test_last_step_answers_instead_of_searching(genie):
+    search = [("search_restaurants", {"query": "zzz"})]
+    r = genie()("a unicorn steak", *[search] * (agent.MAX_STEPS - 1), "I couldn't find that.")
+    assert r["text"].endswith("I couldn't find that.") and r["llm"].seen[-1][2] == []

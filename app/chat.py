@@ -13,6 +13,7 @@ from sqlalchemy import delete, select
 
 from app import agent
 from app.api import Token, run
+from app.config import CHAT_PER_MINUTE_IP
 from app.llm import GeminiLLM
 from app.models import ChatMessage, ChatState
 from app.services import cart as cart_svc
@@ -22,7 +23,6 @@ log = logging.getLogger("genie")
 router = APIRouter(prefix="/api")
 llm_factory = GeminiLLM
 _turns: set[asyncio.Task] = set()  # keeps running turns from being garbage collected
-IP_PER_MINUTE = 30
 _ip_hits: dict[str, deque] = defaultdict(deque)
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
@@ -45,7 +45,7 @@ def _ip_busy(request: Request) -> bool:
     while hits and hits[0] < now - 60:
         hits.popleft()
     hits.append(now)
-    return len(hits) > IP_PER_MINUTE
+    return len(hits) > CHAT_PER_MINUTE_IP
 
 
 @router.post("/chat")

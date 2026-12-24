@@ -20,15 +20,15 @@ class GeminiLLM:
     def __init__(self):
         if not GEMINI_API_KEY:
             raise LLMUnavailable("GEMINI_API_KEY is not set")
-        self.client = genai.Client(api_key=GEMINI_API_KEY, http_options=types.HttpOptions(timeout=30_000))
+        self.client = genai.Client(api_key=GEMINI_API_KEY, http_options=types.HttpOptions(timeout=12_000))
         self.models = list(dict.fromkeys(m for m in (GEMINI_MODEL, GEMINI_FALLBACK_MODEL) if m))
 
     async def stream(self, system: str, contents: list[types.Content], tools: list[dict]) -> AsyncIterator[tuple]:
         config = types.GenerateContentConfig(
             system_instruction=system, temperature=0,
-            tools=[types.Tool(function_declarations=[types.FunctionDeclaration(**t) for t in tools])],
+            tools=[types.Tool(function_declarations=[types.FunctionDeclaration(**t) for t in tools])] if tools else None,
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
-        for model in self.models:
+        for model in self.models * 2:  # a busy or hanging model often answers on the second round
             parts, usage, spoke = [], None, False
             try:
                 async for chunk in await self.client.aio.models.generate_content_stream(

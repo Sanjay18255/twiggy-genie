@@ -33,3 +33,5 @@ Every assumption made where the brief was silent. The brief (BRIEF.md) always wi
 24. **Limits said in chat** ("no peanuts", "under 300") are read by code and enforced before adding or previewing, on top of the profile. Allergies and diet last until the order is placed; a price limit lasts for that request. "Nuts" blocks both peanuts and tree nuts, because it could mean either.
 25. **Chat limits:** 12 messages a minute per user, 30 per IP, 1,000 a day in total. If the first Gemini model is busy, the second one is tried.
 26. **Hosting:** Render free plan and Neon free plan, both in Singapore.
+27. **Grounding check:** any line with a price is held back until the price matches a tool result, a dish named in that line, or an amount already in the conversation. It does not catch an invented dish that is mentioned without a price.
+28. **Evals:** the simulated user only ever says "the first one please" and "yes". Violations are checked against the raw JSON files, not with the app's own guardrail code. One gap: the sample intent for "Spice House 7" names a restaurant that isn't in the dataset, so injected descriptions are tested in `tests/` instead.

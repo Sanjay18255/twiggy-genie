@@ -1,4 +1,5 @@
 """One FastAPI service: REST API + /mcp (Streamable HTTP, stateless) + Genie web app."""
+import logging
 from contextlib import asynccontextmanager
 
 from anyio.to_thread import run_sync
@@ -15,6 +16,8 @@ from app.db import session_scope
 from app.mcp_server import mcp
 from app.security import user_for_token
 from app.seed import seed
+
+logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per MCP call is too noisy
 
 # Stateless + JSON responses: every MCP request stands alone, so any instance can serve it after a restart.
 mcp_app = mcp.streamable_http_app(

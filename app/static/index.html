@@ -248,6 +248,7 @@ async function send(text) {
       if (ev.type === "tool_call") { n++; step = el("li", "", describe(ev)); steps.append(step); sum.textContent = describe(ev) + "…"; }
       else if (ev.type === "tool_result" && step) { step.append(` (${ev.summary})`); if (!ev.ok) step.className = "no"; }
       else if (ev.type === "text" || ev.type === "error") out.textContent += ev.text;
+      else if (ev.type === "replace") out.textContent = "";
       else if (ev.type === "cart") drawCart(ev.cart);
       else if (ev.type === "order") follow(ev.order.order_id);
       else if (ev.type === "done") {

@@ -38,4 +38,5 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.1-flash-lite")  # used if the first is busy
 CHAT_PER_MINUTE = int(os.getenv("CHAT_PER_MINUTE", "12"))    # messages per user
+CHAT_PER_MINUTE_IP = int(os.getenv("CHAT_PER_MINUTE_IP", "30"))  # messages per network address
 CHAT_DAILY_LIMIT = int(os.getenv("CHAT_DAILY_LIMIT", "1000"))  # messages from everyone, protects the LLM quota
