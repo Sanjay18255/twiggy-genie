@@ -103,6 +103,7 @@ The first start creates the tables and loads the dataset. Then open http://local
 
 ## Known limits
 - Genie runs on free AI tiers: 500 calls a day for each of two Gemini models, then 100 a day for each of three Groq models as backup. One chat reply takes about 4 calls, so that is roughly 300 replies a day. The MCP server and REST API don't use an LLM and have no such limit.
+- There is no payment step. The brief doesn't ask for one, and the page says that no payment is taken.
 - Chats go to Google or Groq. Google may use free-tier chats to improve its products, so don't type private details. With voice, the browser may send your audio to its own speech service (Chrome uses Google's).
 - Prices include tax and delivery is free, because the dataset has no fees.
 - Opening hours are shown but not enforced by default; the dataset's `is_open` flag is. See [DECISIONS.md](DECISIONS.md).
