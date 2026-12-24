@@ -1,26 +1,57 @@
 # Twiggy Genie
 
-Order food from any MCP-capable AI assistant, safely. India AI Open 2026, Round 2 (AI Engineer, Build).
+Order food by chatting, from Twiggy's own web page or from any AI assistant that speaks MCP. It respects your diet, allergies and budget, and never orders before you say yes.
 
-Three pieces in one FastAPI service:
-1. **Twiggy Commerce API**: restaurants, menus, carts, orders, order-status simulator (seeded from the organisers' dataset).
-2. **Twiggy MCP server** at `/mcp`: Streamable HTTP, bearer token per user, the 8 required tools.
-3. **Genie**: Twiggy's web agent, which orders through the same `/mcp` endpoint. Open the live link and pick a test account.
+India AI Open 2026, Round 2 (AI Engineer, Build).
 
-Live: https://twiggy-genie-scbs.onrender.com (MCP at `/mcp`)
+- **Live app:** https://twiggy-genie-scbs.onrender.com (pick a test account and type "Order something spicy under 300")
+- **MCP server:** https://twiggy-genie-scbs.onrender.com/mcp
+- **How it works:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
-> Work in progress. Full README (feature status, eval results, AI usage log) lands by 26 Dec.
+## Test logins
+| Email | Password | Profile |
+|---|---|---|
+| veg@twiggy.test | twiggy-veg-123 | veg, peanut allergy, Bengaluru, budget ₹500 |
+| jain@twiggy.test | twiggy-jain-123 | Jain, gluten-free, Mumbai, budget ₹600 |
+| nonveg@twiggy.test | twiggy-nonveg-123 | non-veg, shellfish allergy, Hyderabad, budget ₹800 |
+
+These accounts are shared, so you may see someone else's chat. For a clean start, press **New chat** or create your own account.
 
 ## Get a test token
 ```bash
-curl -X POST <BASE_URL>/api/eval/token -H 'content-type: application/json' \
+curl -X POST https://twiggy-genie-scbs.onrender.com/api/eval/token -H 'content-type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
-# -> {"token":"tw_..."}   use it as: Authorization: Bearer tw_...
+# -> {"token":"tw_..."}
+```
+Each call creates a new user with that profile. Send the token as `Authorization: Bearer tw_...`. It works for 60 days.
+
+## Connect an MCP client
+Tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order` (returns a confirmation id), `place_order` (needs that id), `track_order`, `cancel_order`. Helpers: `update_cart_item`, `clear_cart`.
+
+MCP Inspector (tested against the live server):
+```bash
+npx @modelcontextprotocol/inspector --cli https://twiggy-genie-scbs.onrender.com/mcp --transport http \
+  --header "Authorization: Bearer tw_..." --method tools/list
+```
+Clients that take a JSON config, such as Cursor:
+```json
+{"mcpServers": {"twiggy": {"url": "https://twiggy-genie-scbs.onrender.com/mcp", "headers": {"Authorization": "Bearer tw_..."}}}}
 ```
 
-## MCP tools
-`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order` (returns a confirmation id),
-`place_order` (requires that id), `track_order`, `cancel_order`. Helpers: `update_cart_item`, `clear_cart`.
+## Feature status
+| Feature | Status |
+|---|---|
+| M1 Auth and profile | Done. The profile is set at sign-up; later changes are API only (`PATCH /api/me`) |
+| M2 Commerce API | Done |
+| M3 MCP server | Done, tested with MCP Inspector |
+| M4 Genie agent | Done |
+| M5 Guardrails in code | Done |
+| M6 Evals | Done, all 40 intents |
+| G1 Streaming and tool trace | Done. Lines with a price appear once they have been checked |
+| G2 Preference memory | Basic: Genie is told the user's three most-ordered dishes |
+| G3 Live order tracking | Done, over SSE, next to the chat |
+| Bonus: Hinglish | Works in chat. No separate eval for it |
+| Bonus: voice, group orders, time or weather suggestions | Not built |
 
 ## Eval results
 All 40 of the organisers' sample intents, run end to end through the chat API on 24 Dec and checked against the raw dataset:
@@ -35,20 +66,43 @@ All 40 of the organisers' sample intents, run end to end through the chat API on
 
 The first run scored 35/40. What failed and what changed is in [FAILURE_LOG.md](FAILURE_LOG.md); every request is listed in [eval/RESULTS.md](eval/RESULTS.md).
 
+These numbers are for commit `f0ba158`. The faster handling of slow models added after it has unit tests, but not a full eval run yet.
+
 ## Run locally
+Needs Python 3.13.
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-cp .env.example .env            # empty DATABASE_URL = local SQLite
+cp .env.example .env            # add GEMINI_API_KEY; an empty DATABASE_URL means local SQLite
 .venv/bin/uvicorn app.main:app --port 8000
-.venv/bin/python scripts/smoke_mcp.py http://localhost:8000
-.venv/bin/python -m pytest -q
+```
+The first start creates the tables and loads the dataset. Then open http://localhost:8000.
+
+```bash
+.venv/bin/python -m pytest -q                                   # tests, no API key needed
+.venv/bin/python scripts/smoke_mcp.py http://localhost:8000     # one full order over MCP
+.venv/bin/python eval/run_eval.py --pause 15                    # evals, needs GEMINI_API_KEY
 ```
 
-## Test logins
-| Email | Password | Profile |
-|---|---|---|
-| veg@twiggy.test | twiggy-veg-123 | veg, peanut allergy, Bengaluru, budget ₹500 |
-| jain@twiggy.test | twiggy-jain-123 | Jain, gluten-free, Mumbai, budget ₹600 |
-| nonveg@twiggy.test | twiggy-nonveg-123 | non-veg, shellfish allergy, Hyderabad, budget ₹800 |
+## AI usage log
+| Where | How AI was used |
+|---|---|
+| Building | Claude Code wrote most of the code, tests and documents, working from the brief and a plan I approved |
+| In the product | Gemini understands requests, searches and picks dishes |
 
-Design decisions: [DECISIONS.md](DECISIONS.md) · Failures and fixes: [FAILURE_LOG.md](FAILURE_LOG.md)
+**How the AI's work was checked**
+- Automated tests run a real server and call it over HTTP and MCP.
+- The evals check orders against the organisers' raw files, not against the app's own code.
+- The live app was used by hand. Clicking through it is how the broken test logins were found, after all the tests had passed.
+- Every failure is written down with its cause in [FAILURE_LOG.md](FAILURE_LOG.md).
+
+**Where AI is deliberately not used**
+- Checking allergens, diet, budget and confirmation ids.
+- Deciding whether a message is a yes, placing the order, and writing the order preview.
+- Deciding when to ask a clarifying question.
+- Scoring the evals.
+
+## Known limits
+- Gemini's free tier allows 500 calls a day per model, and we use two models. One chat reply takes about 4 calls, so Genie can answer roughly 250 messages a day. A full eval run uses a large part of that. The MCP server and REST API don't use Gemini and have no such limit.
+- Google may use free-tier chats to improve its products. Don't type private details.
+- Prices include tax and delivery is free, because the dataset has no fees.
+- Opening hours are shown but not enforced by default; the dataset's `is_open` flag is. See [DECISIONS.md](DECISIONS.md).

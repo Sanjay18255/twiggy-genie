@@ -20,7 +20,6 @@ if DATABASE_URL.startswith("postgresql://"):
     DATABASE_URL = "postgresql+psycopg://" + DATABASE_URL[len("postgresql://"):]
 
 DATA_DIR = Path(os.getenv("DATA_DIR", ROOT / "data" / "raw" / "twiggy_genie_v1"))
-PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 
 SIM_SPEED = float(os.getenv("SIM_SPEED", "1"))
 ENFORCE_OPEN_HOURS = _bool("ENFORCE_OPEN_HOURS", False)
@@ -33,7 +32,6 @@ ROAD_FACTOR = 1.3                # straight-line km -> road km
 RIDER_SPEED_KMPH = 25            # fixed travel speed for ETA (M2)
 TOKEN_DAYS = 60                  # login/eval tokens stay valid past 31 Jan
 
-LLM_PROVIDER = os.getenv("LLM_PROVIDER", "gemini")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.1-flash-lite")  # used if the first is busy

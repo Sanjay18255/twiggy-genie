@@ -14,14 +14,14 @@ from sqlalchemy import delete, select
 from app import agent
 from app.api import Token, run
 from app.config import CHAT_PER_MINUTE_IP
-from app.llm import GeminiLLM
+from app.llm import shared_llm
 from app.models import ChatMessage, ChatState
 from app.services import cart as cart_svc
 from app.services import orders
 
 log = logging.getLogger("genie")
 router = APIRouter(prefix="/api")
-llm_factory = GeminiLLM
+llm_factory = shared_llm
 _turns: set[asyncio.Task] = set()  # keeps running turns from being garbage collected
 _ip_hits: dict[str, deque] = defaultdict(deque)
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
