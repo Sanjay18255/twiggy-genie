@@ -11,7 +11,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from app.api import router
 from app.chat import router as chat_router
-from app.config import ROOT
+from app.config import GEMINI_API_KEY, GROQ_API_KEY, ROOT
 from app.db import session_scope
 from app.mcp_server import mcp
 from app.security import user_for_token
@@ -70,7 +70,8 @@ def home():
 
 @app.api_route("/healthz", methods=["GET", "HEAD"], include_in_schema=False)  # uptime checks often use HEAD
 def healthz():
-    return {"ok": True}
+    # Names only, never keys: shows whether the deployment has its LLM providers set up.
+    return {"ok": True, "llm": [n for n, key in (("gemini", GEMINI_API_KEY), ("groq", GROQ_API_KEY)) if key]}
 
 
 app.add_middleware(BearerAuthMiddleware)
