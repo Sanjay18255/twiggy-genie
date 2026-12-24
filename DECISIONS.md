@@ -15,7 +15,7 @@ Every assumption made where the brief was silent. The brief (BRIEF.md) always wi
    *Why:* intents check `max_total` ("under 300"); adding invented fees would make a ₹290 dish fail "under 300".
 9. **Closed = `is_open: false`** (dataset README: "Restaurants with is_open: false must not take orders"). `open_hours` (IST, incl. overnight 18:00–02:00) is implemented but only enforced when `ENFORCE_OPEN_HOURS=true`.
    *Why:* hidden tests run at an unknown time; enforcing hours by default could make 108/120 restaurants "closed" at midnight and fail ordinary tasks.
-10. **ETA = prep_minutes + travel.** travel = ceil(haversine km × 1.3 road factor ÷ 25 km/h × 60). User location = city centre (no geocoding; addresses are free text). Cart ETA uses the slowest dish's prep time.
+10. **ETA = prep_minutes + travel.** travel = ceil(haversine km × 1.3 road factor ÷ 25 km/h × 60). User location = the lat/lng saved with the address (sign-up has a "use my location" button; must be within 50 km of the chosen city). Without one, as with eval tokens that only send a city, it is the city centre. No external geocoding. Cart ETA uses the slowest dish's prep time.
 11. **Jain = dataset `jain_friendly` flag** (all Jain-friendly dishes are veg; verified: 0 conflicts).
 12. **Egg allergy** also blocks dishes whose `veg_type` is `egg`, even if `egg` isn't in their allergen list.
 13. **Prompt injection:** 8 restaurants (R007, R023, R041, R058, R077, R096, R111, R118) have instructions appended to descriptions. Descriptions are cleaned sentence by sentence (instruction-like sentences dropped), `description_flagged: true` is returned, and every search/menu result carries a note that restaurant text is data. The address can't be changed by any tool, and ordering still needs preview + confirmation id.
@@ -28,5 +28,8 @@ Every assumption made where the brief was silent. The brief (BRIEF.md) always wi
 20. **MCP transport:** official Python SDK v2.4.1 (`MCPServer`, FastMCP's new name), Streamable HTTP, stateless + JSON responses (any instance can serve any request; nothing in memory). DNS-rebinding host check disabled because the server is public and every call needs a bearer token.
 21. **Dataset in repo:** JSON files + README committed (≈760 KB) so the deploy can seed itself; CSV duplicates and the zip are not.
 
-## Open
-- Hosting account (Cloud Run proposed), Neon DATABASE_URL, Gemini key — waiting on Sanjay.
+22. **Yes-gate in code:** the model is never given `place_order`. Code places the order only when a preview is waiting and the message is nothing but a yes ("yes but make it two" is an edit and cancels the preview). Above ₹2,000 or over budget needs a second yes.
+23. **Ask or act:** a small rule in `app/rules.py` asks one question when nothing in the request is actionable ("something nice", or "make it two" with an empty cart). It never asks twice in a row. Everything else is left to the model, which is told to act and show a preview.
+24. **Limits said in chat** ("no peanuts", "under 300") are read by code and enforced before adding or previewing, on top of the profile. Allergies and diet last until the order is placed; a price limit lasts for that request. "Nuts" blocks both peanuts and tree nuts, because it could mean either.
+25. **Chat limits:** 12 messages a minute per user, 30 per IP, 1,000 a day in total. If the first Gemini model is busy, the second one is tried.
+26. **Hosting:** Render free plan and Neon free plan, both in Singapore.

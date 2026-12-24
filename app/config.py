@@ -36,3 +36,6 @@ TOKEN_DAYS = 60                  # login/eval tokens stay valid past 31 Jan
 LLM_PROVIDER = os.getenv("LLM_PROVIDER", "gemini")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.1-flash-lite")  # used if the first is busy
+CHAT_PER_MINUTE = int(os.getenv("CHAT_PER_MINUTE", "12"))    # messages per user
+CHAT_DAILY_LIMIT = int(os.getenv("CHAT_DAILY_LIMIT", "1000"))  # messages from everyone, protects the LLM quota

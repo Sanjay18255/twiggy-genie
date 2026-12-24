@@ -1,13 +1,16 @@
 """One FastAPI service: REST API + /mcp (Streamable HTTP, stateless) + Genie web app."""
 from contextlib import asynccontextmanager
 
+from anyio.to_thread import run_sync
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from mcp.server.transport_security import TransportSecuritySettings
 
 from app.api import router
+from app.chat import router as chat_router
+from app.config import ROOT
 from app.db import session_scope
 from app.mcp_server import mcp
 from app.security import user_for_token
@@ -21,6 +24,11 @@ mcp_app = mcp.streamable_http_app(
 )
 
 
+def _token_ok(token: str | None) -> bool:
+    with session_scope() as s:
+        return user_for_token(s, token) is not None
+
+
 class BearerAuthMiddleware:
     """Reject /mcp requests without a valid user token before they reach the MCP server."""
 
@@ -31,9 +39,7 @@ class BearerAuthMiddleware:
         if scope["type"] == "http" and scope["path"].rstrip("/") == "/mcp" and scope["method"] != "OPTIONS":
             auth = dict(scope["headers"]).get(b"authorization", b"").decode()
             token = auth[7:].strip() if auth.lower().startswith("bearer ") else None
-            with session_scope() as s:
-                ok = user_for_token(s, token) is not None
-            if not ok:
+            if not await run_sync(_token_ok, token):
                 resp = JSONResponse({"error": "unauthorized",
                                      "message": "Send Authorization: Bearer <token>. Get one from POST /api/eval/token."},
                                     status_code=401, headers={"WWW-Authenticate": "Bearer"})
@@ -51,6 +57,12 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="Twiggy Commerce API + MCP", version="1.0.0", lifespan=lifespan)
 app.include_router(router)
+app.include_router(chat_router)
+
+
+@app.get("/", include_in_schema=False)
+def home():
+    return FileResponse(ROOT / "app" / "static" / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/healthz")

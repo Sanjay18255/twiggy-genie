@@ -5,7 +5,9 @@ Order food from any MCP-capable AI assistant, safely. India AI Open 2026, Round 
 Three pieces in one FastAPI service:
 1. **Twiggy Commerce API**: restaurants, menus, carts, orders, order-status simulator (seeded from the organisers' dataset).
 2. **Twiggy MCP server** at `/mcp`: Streamable HTTP, bearer token per user, the 8 required tools.
-3. **Genie**: Twiggy's web agent on the same MCP tools *(in progress)*.
+3. **Genie**: Twiggy's web agent, which orders through the same `/mcp` endpoint. Open the live link and pick a test account.
+
+Live: https://twiggy-genie-scbs.onrender.com (MCP at `/mcp`)
 
 > Work in progress. Full README (feature status, eval results, AI usage log) lands by 26 Dec.
 

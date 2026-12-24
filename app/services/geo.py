@@ -1,4 +1,5 @@
-"""Distance and ETA. No external geocoding: a user's address point is their city centre unless lat/lng are given.
+"""Distance and ETA. The user's address point is the lat/lng saved with their address. Without one (eval tokens only
+send a city) it falls back to the city centre. No external geocoding.
 
 ETA (minutes) = prep_minutes + travel_minutes
 travel_minutes = ceil(haversine_km * ROAD_FACTOR / RIDER_SPEED_KMPH * 60)
@@ -42,3 +43,18 @@ def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
 
 def travel_minutes(km: float) -> int:
     return math.ceil(km * ROAD_FACTOR / RIDER_SPEED_KMPH * 60)
+
+
+MAX_KM_FROM_CENTRE = 50
+
+
+def address_point(city: str, lat: float | None, lng: float | None) -> tuple[float, float]:
+    """Where to measure delivery distance to. A given point must really be in the chosen city."""
+    centre = city_centre(city)
+    if lat is None and lng is None:
+        return centre
+    if lat is None or lng is None:
+        raise ValueError("Send both lat and lng")
+    if haversine_km(*centre, lat, lng) > MAX_KM_FROM_CENTRE:
+        raise ValueError(f"That location is not in {normalise_city(city)}")
+    return lat, lng

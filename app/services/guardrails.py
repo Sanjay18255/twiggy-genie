@@ -20,11 +20,12 @@ DIET_ALLOWS = {
 
 ALLERGEN_ALIASES = {
     "peanuts": "peanut", "groundnut": "peanut", "groundnuts": "peanut",
-    "nuts": "tree_nut", "tree nut": "tree_nut", "tree nuts": "tree_nut", "treenut": "tree_nut",
+    "tree nut": "tree_nut", "tree nuts": "tree_nut", "treenut": "tree_nut",
     "cashew": "tree_nut", "almond": "tree_nut", "milk": "dairy", "lactose": "dairy",
     "wheat": "gluten", "eggs": "egg", "prawn": "shellfish", "prawns": "shellfish",
     "shrimp": "shellfish", "crab": "shellfish", "soya": "soy",
 }
+NUT_WORDS = {"nut", "nuts"}  # could mean either kind, so we avoid both
 KNOWN_ALLERGENS = {"dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish"}
 
 
@@ -32,9 +33,10 @@ def normalise_allergens(items: list[str] | None) -> list[str]:
     out = []
     for a in items or []:
         k = str(a).strip().lower().replace("-", "_")
-        k = ALLERGEN_ALIASES.get(k, ALLERGEN_ALIASES.get(k.replace("_", " "), k))
-        if k and k not in out:
-            out.append(k)
+        both = ["peanut", "tree_nut"] if k in NUT_WORDS else None
+        for name in both or [ALLERGEN_ALIASES.get(k, ALLERGEN_ALIASES.get(k.replace("_", " "), k))]:
+            if name and name not in out:
+                out.append(name)
     return out
 
 

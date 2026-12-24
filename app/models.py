@@ -125,3 +125,24 @@ class OrderItem(Base):
     unit_price: Mapped[int] = mapped_column(Integer)
     quantity: Mapped[int] = mapped_column(Integer)
     order: Mapped[Order] = relationship(back_populates="items")
+
+
+class ChatMessage(Base):
+    """Genie conversation, one thread per user."""
+    __tablename__ = "chat_messages"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(10))  # user | genie
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class ChatState(Base):
+    """What Genie's code (not the LLM) remembers: the preview waiting for a yes, and limits said in chat."""
+    __tablename__ = "chat_states"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    confirmation_id: Mapped[str | None] = mapped_column(String(40))
+    reconfirm_reasons: Mapped[list] = mapped_column(JSON, default=list)
+    yes_count: Mapped[int] = mapped_column(Integer, default=0)
+    asked_question: Mapped[bool] = mapped_column(Boolean, default=False)
+    limits: Mapped[dict] = mapped_column(JSON, default=dict)  # {"allergens": [], "diet": None, "max_total": None}

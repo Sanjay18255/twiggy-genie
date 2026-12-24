@@ -11,7 +11,7 @@ from app.security import check_password, hash_password, issue_token, user_for_to
 from app.services import cart as cart_svc
 from app.services import catalog, orders
 from app.services.errors import ServiceError
-from app.services.geo import city_centre, normalise_city
+from app.services.geo import address_point, normalise_city
 from app.services.guardrails import normalise_allergens, normalise_diet
 
 router = APIRouter(prefix="/api")
@@ -22,8 +22,10 @@ class ProfileIn(BaseModel):
     allergens: list[str] = []
     city: str
     budget: int = Field(500, ge=0, le=100000)
-    address: str | None = None
-    name: str | None = None
+    address: str | None = Field(None, max_length=300)
+    name: str | None = Field(None, max_length=100)
+    lat: float | None = Field(None, ge=-90, le=90)    # exact address point; city centre if not given
+    lng: float | None = Field(None, ge=-180, le=180)
 
     @field_validator("diet")
     @classmethod
@@ -48,17 +50,20 @@ class SignupIn(ProfileIn):
 
 
 class LoginIn(BaseModel):
-    email: EmailStr
-    password: str
+    email: str = Field(max_length=254)  # plain text: EmailStr rejects our own *.test logins
+    password: str = Field(max_length=128)
 
 
 def _profile(u: User) -> dict:
     return {"id": u.id, "email": u.email, "name": u.name, "address": u.address, "city": u.city, "diet": u.diet,
-            "allergens": u.allergens, "budget": u.budget}
+            "allergens": u.allergens, "budget": u.budget, "lat": u.lat, "lng": u.lng}
 
 
 def _new_user(p: ProfileIn, **extra) -> User:
-    lat, lng = city_centre(p.city)
+    try:
+        lat, lng = address_point(p.city, p.lat, p.lng)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
     return User(diet=p.diet, allergens=p.allergens, city=p.city, budget=p.budget, lat=lat, lng=lng,
                 address=p.address or f"{p.city} city centre", name=p.name or "Twiggy user", **extra)
 
@@ -87,7 +92,7 @@ def signup(body: SignupIn) -> dict:
 @router.post("/auth/login")
 def login(body: LoginIn) -> dict:
     with session_scope() as s:
-        u = s.scalar(select(User).where(User.email == body.email.lower()))
+        u = s.scalar(select(User).where(User.email == body.email.strip().lower()))
         if not u or not check_password(body.password, u.password_hash):
             raise HTTPException(401, "Wrong email or password")
         return {"token": issue_token(s, u, "login"), "profile": _profile(u)}
@@ -122,15 +127,25 @@ class ProfileUpdate(BaseModel):
     diet: str | None = None
     allergens: list[str] | None = None
     budget: int | None = Field(None, ge=0, le=100000)
-    address: str | None = None
-    name: str | None = None
+    address: str | None = Field(None, max_length=300)
+    name: str | None = Field(None, max_length=100)
+    city: str | None = None
+    lat: float | None = Field(None, ge=-90, le=90)
+    lng: float | None = Field(None, ge=-180, le=180)
 
 
 @router.patch("/me")
 def update_me(body: ProfileUpdate, token: Token) -> dict:
     def _upd(s, u: User):
-        if body.diet is not None:
-            u.diet = normalise_diet(body.diet)
+        try:
+            if body.diet is not None:
+                u.diet = normalise_diet(body.diet)
+            if body.city is not None or body.lat is not None or body.lng is not None:
+                city = normalise_city(body.city or u.city)
+                u.lat, u.lng = address_point(body.city or u.city, body.lat, body.lng)
+                u.city = city
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
         if body.allergens is not None:
             u.allergens = normalise_allergens(body.allergens)
         for f in ("budget", "address", "name"):
