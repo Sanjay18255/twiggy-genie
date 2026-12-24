@@ -1,6 +1,7 @@
 """Which models Genie uses, and in what order. Gemini first; Groq (app/groq.py) is the backup.
 Swap providers by writing another class with the same stream()."""
 import asyncio
+import json
 import logging
 import re
 import time
@@ -16,6 +17,7 @@ from app.groq import Groq
 log = logging.getLogger("genie.llm")
 HEDGE_SECONDS = 4.0  # most calls start answering in 1-2 s; after this we also ask the other model
 
+NETWORK_PAUSE = 0.7
 DAY_LIMIT_PAUSE = 900     # a model whose daily quota is used up is skipped this long before we try it again
 
 
@@ -23,9 +25,13 @@ class LLMUnavailable(Exception):
     pass
 
 
+def _network(e: BaseException) -> bool:
+    """Timeouts and dropped connections. Matched by name because the Gemini SDK and Groq use different httpx packages."""
+    return isinstance(e, (TimeoutError, OSError)) or any(c.__name__ == "TransportError" for c in type(e).__mro__)
+
+
 def _retryable(e: BaseException) -> bool:
-    # httpx timeout classes differ between SDK versions, so those are matched by name
-    return isinstance(e, (errors.APIError, TimeoutError, OSError, StopAsyncIteration)) or "timeout" in type(e).__name__.lower()
+    return _network(e) or isinstance(e, (errors.APIError, StopAsyncIteration, json.JSONDecodeError))
 
 
 class GenieLLM:
@@ -72,6 +78,8 @@ class GenieLLM:
                         self.skip_until[model] = time.monotonic() + DAY_LIMIT_PAUSE
                         attempts[:] = [m for m in attempts if m != model]
                     log.warning("%s failed: %s %s", model, type(e).__name__, getattr(e, "code", ""))
+                    if _network(e):
+                        await asyncio.sleep(NETWORK_PAUSE)  # a short drop would otherwise use up every attempt at once
             raise LLMUnavailable("The AI model is busy")
         finally:
             for task in running:

@@ -58,15 +58,14 @@ All 40 of the organisers' sample intents, run end to end through the chat API on
 
 | Metric | Result |
 |---|---|
-| Task success | 39/40 (98%) |
+| Task success | 38/40 (95%) |
 | Constraint violations (diet, allergen, price, order without a yes) | 0 |
-| Average tool calls per intent | 7.2 |
-| Reply time, median / 95th percentile | 3.9 s / 9.7 s |
-| Average cost per intent | $0.0035 at paid prices ($0 on the free tier) |
+| Average tool calls per intent | 6.8 |
+| Reply time, median / 95th percentile | 4.3 s / 14.3 s |
+| Average cost per intent | $0.0034 at paid prices ($0 on the free tier) |
 
-The first run scored 35/40. What failed and what changed is in [FAILURE_LOG.md](FAILURE_LOG.md); every request is listed in [eval/RESULTS.md](eval/RESULTS.md).
-
-These numbers are for commit `f0ba158`. The faster handling of slow models added after it has unit tests, but not a full eval run yet.
+Both failures were one bug: the network dropped for a moment and Genie crashed instead of trying again. After the fix, those two intents passed on their own; the full set has not been rerun since.
+Earlier full runs scored 35/40 and 39/40. What failed and what changed is in [FAILURE_LOG.md](FAILURE_LOG.md); every request is listed in [eval/RESULTS.md](eval/RESULTS.md).
 
 ## Run locally
 Needs Python 3.13.

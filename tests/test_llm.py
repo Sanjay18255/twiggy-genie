@@ -93,3 +93,14 @@ def test_groq_answers_when_gemini_is_busy(monkeypatch):
         return [e async for e in g.stream("s", [], [])]
     events = asyncio.run(go())
     assert events[0] == ("text", "from groq") and events[-1][2]["model"] == g.backups[0]
+
+
+@pytest.mark.parametrize("package", ["httpx", "httpx2"])
+def test_short_connection_drop_is_survived(monkeypatch, package):
+    import importlib
+    monkeypatch.setattr(llm, "NETWORK_PAUSE", 0.01)
+    drop = importlib.import_module(package).ConnectError("nodename nor servname provided")
+    events, _, _ = make(monkeypatch, {"a": drop, "b": 0})()
+    assert events[0] == ("text", "b")
+    with pytest.raises(llm.LLMUnavailable):  # a long outage gives the friendly message, not a crash
+        make(monkeypatch, {"a": drop, "b": drop})()
