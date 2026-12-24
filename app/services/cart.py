@@ -108,6 +108,8 @@ def validate_for_checkout(s: Session, user: User) -> list[CartItem]:
     if not items:
         raise ServiceError("empty_cart", "Your cart is empty.")
     r = get_restaurant(s, items[0].dish.restaurant_id)
+    if r.city != user.city:
+        raise ServiceError("wrong_city", f"{r.name} is in {r.city}; you are in {user.city}.")
     if not is_open_now(r):
         raise ServiceError("restaurant_closed", f"{r.name} is closed and can't take orders right now.")
     for i in items:

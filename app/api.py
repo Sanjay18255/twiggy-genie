@@ -7,9 +7,10 @@ from sqlalchemy import select
 
 from app.db import session_scope
 from app.models import User
+from app.seed import TEST_PROFILES
 from app.security import check_password, hash_password, issue_token, user_for_token
 from app.services import cart as cart_svc
-from app.services import catalog, orders
+from app.services import catalog, orders, profile
 from app.services.errors import ServiceError
 from app.services.geo import address_point, normalise_city
 from app.services.guardrails import normalise_allergens, normalise_diet
@@ -56,7 +57,8 @@ class LoginIn(BaseModel):
 
 def _profile(u: User) -> dict:
     return {"id": u.id, "email": u.email, "name": u.name, "address": u.address, "city": u.city, "diet": u.diet,
-            "allergens": u.allergens, "budget": u.budget, "lat": u.lat, "lng": u.lng}
+            "allergens": u.allergens, "budget": u.budget, "lat": u.lat, "lng": u.lng,
+            "shared_test_account": u.email in TEST_PROFILES}
 
 
 def _new_user(p: ProfileIn, **extra) -> User:
@@ -95,6 +97,8 @@ def login(body: LoginIn) -> dict:
         u = s.scalar(select(User).where(User.email == body.email.strip().lower()))
         if not u or not check_password(body.password, u.password_hash):
             raise HTTPException(401, "Wrong email or password")
+        if u.email in TEST_PROFILES:  # shared logins: always start from the profile the README promises
+            profile.update(s, u, **TEST_PROFILES[u.email])
         return {"token": issue_token(s, u, "login"), "profile": _profile(u)}
 
 
@@ -136,22 +140,13 @@ class ProfileUpdate(BaseModel):
 
 @router.patch("/me")
 def update_me(body: ProfileUpdate, token: Token) -> dict:
+    """Change any profile fields. Voids an unconfirmed preview and removes cart dishes that no longer fit."""
     def _upd(s, u: User):
         try:
-            if body.diet is not None:
-                u.diet = normalise_diet(body.diet)
-            if body.city is not None or body.lat is not None or body.lng is not None:
-                city = normalise_city(body.city or u.city)
-                u.lat, u.lng = address_point(body.city or u.city, body.lat, body.lng)
-                u.city = city
+            removed = profile.update(s, u, **body.model_dump())
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
-        if body.allergens is not None:
-            u.allergens = normalise_allergens(body.allergens)
-        for f in ("budget", "address", "name"):
-            if getattr(body, f) is not None:
-                setattr(u, f, getattr(body, f))
-        return _profile(u)
+        return {**_profile(u), "removed_from_cart": removed}
     return run(token, _upd)
 
 

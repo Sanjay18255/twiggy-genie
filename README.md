@@ -41,7 +41,7 @@ Clients that take a JSON config, such as Cursor:
 ## Feature status
 | Feature | Status |
 |---|---|
-| M1 Auth and profile | Done. The profile is set at sign-up; later changes are API only (`PATCH /api/me`) |
+| M1 Auth and profile | Done. The profile is set at sign-up and can be changed with Edit profile. The shared test logins go back to the profile above at each log in |
 | M2 Commerce API | Done |
 | M3 MCP server | Done, tested with MCP Inspector |
 | M4 Genie agent | Done |

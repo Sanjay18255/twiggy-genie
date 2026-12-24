@@ -20,6 +20,9 @@ TEST_LOGINS = [
     ("nonveg@twiggy.test", "twiggy-nonveg-123", "Ravi (non-veg, shellfish allergy)", "Hyderabad", "nonveg", ["shellfish"], 800),
 ]
 
+TEST_PROFILES = {email: {"city": city, "address": f"{city} city centre (test address)", "diet": diet, "allergens": allergens, "budget": budget}
+                 for email, _, _, city, diet, allergens, budget in TEST_LOGINS}
+
 
 def create_schema() -> None:
     Base.metadata.create_all(engine)

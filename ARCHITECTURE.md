@@ -23,6 +23,7 @@ Genie has no private way in. It calls `/mcp` over HTTP with the user's token, li
 | `app/services/` | Search, cart, orders, ETA, guardrails. All business rules |
 | `app/mcp_server.py` | The 8 required tools and 2 cart helpers, as thin wrappers over the services |
 | `app/api.py` | Sign-up, login, profile, `/api/eval/token`, REST commerce routes |
+| `app/services/profile.py` | Profile changes: cancels a waiting preview and removes cart dishes that no longer fit |
 | `app/agent.py` | One Genie turn: yes-gate, clarifying question, LLM and tool loop |
 | `app/rules.py` | Plain-code decisions: is this a yes, is it too vague, which limits were said in chat |
 | `app/grounding.py` | Stops replies with prices that no tool returned |
