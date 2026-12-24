@@ -8,7 +8,7 @@ flowchart TD
     Web -->|"/api/..."| REST[Commerce REST API]
     Other["Other AI assistants: Claude Desktop, Cursor, MCP Inspector"] -->|"/mcp + bearer token"| MCP[MCP server]
     Genie -->|"/mcp + the user's own token"| MCP
-    Genie <--> LLM[Gemini]
+    Genie <--> LLM["Gemini, Groq as backup"]
     MCP --> Services["Services: catalog, cart, orders, guardrails"]
     REST --> Services
     Services --> DB[("Postgres on Neon")]
@@ -26,7 +26,7 @@ Genie has no private way in. It calls `/mcp` over HTTP with the user's token, li
 | `app/agent.py` | One Genie turn: yes-gate, clarifying question, LLM and tool loop |
 | `app/rules.py` | Plain-code decisions: is this a yes, is it too vague, which limits were said in chat |
 | `app/grounding.py` | Stops replies with prices that no tool returned |
-| `app/llm.py` | The only file that knows about Gemini |
+| `app/llm.py`, `app/groq.py` | Which models are used and in what order; Groq as the backup provider |
 | `app/chat.py` | Streaming, rate limits, live order tracking |
 | `eval/run_eval.py` | The 40 sample intents, end to end |
 
@@ -99,7 +99,7 @@ sequenceDiagram
 | Order status worked out from the clock | No background worker, survives restarts | No random delays or real riders |
 | Yes-gate understands only a plain yes | Never orders by mistake | "Sounds good to me" isn't accepted; the user has to say yes |
 | Search filters in Python, per city | Simple, and only 500 dishes per city | Would move to SQL with a bigger menu |
-| Small Gemini models, second one asked after 4 s of silence | Free and fast enough | A few calls are made twice |
+| Small free models: two from Gemini, then three from Groq. The next one is asked on an error or after 4 s of silence | One provider running out of free calls doesn't stop Genie | A few calls are made twice, and wording varies a little between models |
 | Free hosting | Costs nothing | 0.1 CPU. A 10-minute ping keeps it awake |
 | ETA by straight-line distance × 1.3 | No maps API or key needed | An estimate, ignores traffic |
 

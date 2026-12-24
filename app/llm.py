@@ -1,6 +1,8 @@
-"""The only file that knows which LLM we use. Swap providers by writing another class with the same stream()."""
+"""Which models Genie uses, and in what order. Gemini first; Groq (app/groq.py) is the backup.
+Swap providers by writing another class with the same stream()."""
 import asyncio
 import logging
+import re
 import time
 from collections.abc import AsyncIterator
 from functools import lru_cache
@@ -8,7 +10,8 @@ from functools import lru_cache
 from google import genai
 from google.genai import errors, types
 
-from app.config import GEMINI_API_KEY, GEMINI_FALLBACK_MODEL, GEMINI_MODEL
+from app.config import GEMINI_API_KEY, GEMINI_FALLBACK_MODEL, GEMINI_MODEL, GROQ_API_KEY, GROQ_MODELS
+from app.groq import Groq
 
 log = logging.getLogger("genie.llm")
 HEDGE_SECONDS = 4.0  # most calls start answering in 1-2 s; after this we also ask the other model
@@ -25,29 +28,38 @@ def _retryable(e: BaseException) -> bool:
     return isinstance(e, (errors.APIError, TimeoutError, OSError, StopAsyncIteration)) or "timeout" in type(e).__name__.lower()
 
 
-class GeminiLLM:
+class GenieLLM:
     """stream() yields ("text", str) while the model talks, then one ("final", parts, usage)."""
 
     def __init__(self):
-        if not GEMINI_API_KEY:
-            raise LLMUnavailable("GEMINI_API_KEY is not set")
-        self.client = genai.Client(api_key=GEMINI_API_KEY, http_options=types.HttpOptions(timeout=12_000))
-        self.models = list(dict.fromkeys(m for m in (GEMINI_MODEL, GEMINI_FALLBACK_MODEL) if m))
+        if not GEMINI_API_KEY and not GROQ_API_KEY:
+            raise LLMUnavailable("No GEMINI_API_KEY or GROQ_API_KEY is set")
+        self.client = GEMINI_API_KEY and genai.Client(api_key=GEMINI_API_KEY, http_options=types.HttpOptions(timeout=12_000))
+        self.groq = GROQ_API_KEY and Groq(GROQ_API_KEY)
+        self.models = list(dict.fromkeys(m for m in (GEMINI_MODEL, GEMINI_FALLBACK_MODEL) if m)) if self.client else []
+        self.backups = GROQ_MODELS if self.groq else []
         self.skip_until: dict[str, float] = {}
 
-    async def _open(self, model: str, contents, config):
+    async def _open(self, model: str, contents, config, tools):
         """Start one call and wait for its first chunk."""
+        if model in self.backups:
+            answer = await self.groq.ask(model, config.system_instruction, contents, tools)
+
+            async def nothing_more():
+                return
+                yield
+            return model, answer, nothing_more()
         chunks = await self.client.aio.models.generate_content_stream(model=model, contents=contents, config=config)
         return model, await anext(chunks), chunks
 
-    async def _first_to_answer(self, attempts: list[str], contents, config):
+    async def _first_to_answer(self, attempts: list[str], contents, config, tools):
         """Ask the next model when one fails, or as well when one is silent for HEDGE_SECONDS. First answer wins."""
         running: dict[asyncio.Task, str] = {}
         try:
             while attempts or running:
                 if attempts:
                     model = attempts.pop(0)
-                    running[asyncio.create_task(self._open(model, contents, config))] = model
+                    running[asyncio.create_task(self._open(model, contents, config, tools))] = model
                 done, _ = await asyncio.wait(running, timeout=HEDGE_SECONDS if attempts else None,
                                              return_when=asyncio.FIRST_COMPLETED)
                 for task in done:
@@ -56,7 +68,7 @@ class GeminiLLM:
                         return task.result()
                     if not _retryable(e):
                         raise e
-                    if "PerDay" in str(e):
+                    if re.search(r"PerDay|per day", str(e)):
                         self.skip_until[model] = time.monotonic() + DAY_LIMIT_PAUSE
                         attempts[:] = [m for m in attempts if m != model]
                     log.warning("%s failed: %s %s", model, type(e).__name__, getattr(e, "code", ""))
@@ -71,9 +83,10 @@ class GeminiLLM:
             tools=[types.Tool(function_declarations=[types.FunctionDeclaration(**t) for t in tools])] if tools else None,
             automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
         now = time.monotonic()
-        attempts = [m for m in self.models if self.skip_until.get(m, 0) <= now] * 2
+        order = self.models + self.backups + self.models
+        attempts = [m for m in order if self.skip_until.get(m, 0) <= now]
         while True:
-            model, chunk, chunks = await self._first_to_answer(attempts, contents, config)
+            model, chunk, chunks = await self._first_to_answer(attempts, contents, config, tools)
             parts, usage, spoke = [], None, False
             try:
                 while chunk is not None:
@@ -100,6 +113,6 @@ class GeminiLLM:
 
 
 @lru_cache(maxsize=1)
-def shared_llm() -> GeminiLLM:
+def shared_llm() -> GenieLLM:
     """One client for the whole app, so connections are reused."""
-    return GeminiLLM()
+    return GenieLLM()

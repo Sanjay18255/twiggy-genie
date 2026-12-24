@@ -13,8 +13,8 @@ def make(monkeypatch, behaviour):
     """behaviour: model -> delay in seconds before it answers, or an exception to raise."""
     monkeypatch.setattr(llm, "GEMINI_API_KEY", "test")
     monkeypatch.setattr(llm, "HEDGE_SECONDS", 0.1)
-    g = llm.GeminiLLM()
-    g.models, asked = list(behaviour), []
+    g = llm.GenieLLM()
+    g.models, g.backups, asked = list(behaviour), [], []
 
     async def generate_content_stream(model, contents, config):
         asked.append(model)
@@ -65,3 +65,31 @@ def test_model_with_no_quota_left_today_is_skipped(monkeypatch):
     ask()
     _, _, asked = ask()
     assert asked == ["a", "b", "b"]
+
+
+def test_tool_calls_are_translated_for_groq():
+    from app.groq import to_messages
+    call = types.Part(function_call=types.FunctionCall(name="get_menu", args={"restaurant_id": "R001"}))
+    result = types.Part(function_response=types.FunctionResponse(name="get_menu", response={"result": 1}))
+    m = to_messages("rules", [types.Content(role="user", parts=[types.Part(text="hi")]), types.Content(role="model", parts=[call, call]),
+                              types.Content(role="user", parts=[result, result]), types.Content(role="model", parts=[types.Part(text="ok")])])
+    assert [x["role"] for x in m] == ["system", "user", "assistant", "tool", "tool", "assistant"]
+    assert [c["id"] for c in m[2]["tool_calls"]] == [m[3]["tool_call_id"], m[4]["tool_call_id"]]
+
+
+def test_groq_answers_when_gemini_is_busy(monkeypatch):
+    monkeypatch.setattr(llm, "GEMINI_API_KEY", "test")
+    monkeypatch.setattr(llm, "GROQ_API_KEY", "test")
+    g = llm.GenieLLM()
+
+    async def busy(**_):
+        raise BUSY
+
+    async def ask(model, *_):
+        return types.GenerateContentResponse(candidates=[types.Candidate(content=types.Content(parts=[types.Part(text="from groq")]))])
+    g.client, g.groq = NS(aio=NS(models=NS(generate_content_stream=busy))), NS(ask=ask)
+
+    async def go():
+        return [e async for e in g.stream("s", [], [])]
+    events = asyncio.run(go())
+    assert events[0] == ("text", "from groq") and events[-1][2]["model"] == g.backups[0]

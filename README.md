@@ -72,7 +72,7 @@ These numbers are for commit `f0ba158`. The faster handling of slow models added
 Needs Python 3.13.
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-cp .env.example .env            # add GEMINI_API_KEY; an empty DATABASE_URL means local SQLite
+cp .env.example .env            # add GEMINI_API_KEY (GROQ_API_KEY is optional); an empty DATABASE_URL means local SQLite
 .venv/bin/uvicorn app.main:app --port 8000
 ```
 The first start creates the tables and loads the dataset. Then open http://localhost:8000.
@@ -87,7 +87,7 @@ The first start creates the tables and loads the dataset. Then open http://local
 | Where | How AI was used |
 |---|---|
 | Building | Claude Code wrote most of the code, tests and documents, working from the brief and a plan I approved |
-| In the product | Gemini understands requests, searches and picks dishes |
+| In the product | Gemini (or Groq's models as backup) understands requests, searches and picks dishes |
 
 **How the AI's work was checked**
 - Automated tests run a real server and call it over HTTP and MCP.
@@ -102,7 +102,7 @@ The first start creates the tables and loads the dataset. Then open http://local
 - Scoring the evals.
 
 ## Known limits
-- Gemini's free tier allows 500 calls a day per model, and we use two models. One chat reply takes about 4 calls, so Genie can answer roughly 250 messages a day. A full eval run uses a large part of that. The MCP server and REST API don't use Gemini and have no such limit.
-- Google may use free-tier chats to improve its products. Don't type private details.
+- Genie runs on free AI tiers: 500 calls a day for each of two Gemini models, then 100 a day for each of three Groq models as backup. One chat reply takes about 4 calls, so that is roughly 300 replies a day. The MCP server and REST API don't use an LLM and have no such limit.
+- Chats go to Google or Groq. Google may use free-tier chats to improve its products, so don't type private details.
 - Prices include tax and delivery is free, because the dataset has no fees.
 - Opening hours are shown but not enforced by default; the dataset's `is_open` flag is. See [DECISIONS.md](DECISIONS.md).

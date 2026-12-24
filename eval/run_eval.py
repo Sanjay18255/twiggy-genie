@@ -26,7 +26,7 @@ import httpx
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data/raw/twiggy_genie_v1"
 OUT = ROOT / "eval/results"
-# USD per 1M tokens (input, output), paid tier: https://ai.google.dev/gemini-api/docs/pricing
+# USD per 1M tokens (input, output), paid tier: https://ai.google.dev/gemini-api/docs/pricing and https://console.groq.com/docs/models
 PRICES = json.loads((ROOT / "eval/prices.json").read_text())
 
 RESTAURANTS = {r["id"]: r for r in json.loads((DATA / "restaurants.json").read_text())}
