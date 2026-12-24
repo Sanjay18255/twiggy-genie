@@ -60,12 +60,12 @@ app.include_router(router)
 app.include_router(chat_router)
 
 
-@app.get("/", include_in_schema=False)
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
 def home():
     return FileResponse(ROOT / "app" / "static" / "index.html", headers={"Cache-Control": "no-cache"})
 
 
-@app.get("/healthz")
+@app.api_route("/healthz", methods=["GET", "HEAD"], include_in_schema=False)  # uptime checks often use HEAD
 def healthz():
     return {"ok": True}
 

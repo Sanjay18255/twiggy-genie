@@ -155,3 +155,8 @@ def test_readme_logins_work(base_url):
         r = httpx.post(f"{base_url}/api/auth/login", json={"email": email, "password": password})
         assert r.status_code == 200 and r.json()["token"]
     assert httpx.post(f"{base_url}/api/auth/login", json={"email": email, "password": "wrong"}).status_code == 401
+
+
+def test_uptime_checks_can_use_head(base_url):
+    import httpx
+    assert httpx.head(f"{base_url}/").status_code == httpx.head(f"{base_url}/healthz").status_code == 200
