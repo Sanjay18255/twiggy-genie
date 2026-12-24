@@ -51,7 +51,8 @@ Clients that take a JSON config, such as Cursor:
 | G2 Preference memory | Basic: Genie is told the user's three most-ordered dishes |
 | G3 Live order tracking | Done, over SSE, next to the chat |
 | Bonus: Hinglish | Works in chat. No separate eval for it |
-| Bonus: voice, group orders, time or weather suggestions | Not built |
+| Bonus: voice ordering | Tap the mic and speak; Genie reads its reply aloud. Uses the browser's own speech features, so the mic button only shows in browsers that have them, such as Chrome. Tested with simulated speech |
+| Bonus: group orders, time or weather suggestions | Not built |
 
 ## Eval results
 All 40 of the organisers' sample intents, run end to end through the chat API on 24 Dec and checked against the raw dataset:
@@ -102,6 +103,6 @@ The first start creates the tables and loads the dataset. Then open http://local
 
 ## Known limits
 - Genie runs on free AI tiers: 500 calls a day for each of two Gemini models, then 100 a day for each of three Groq models as backup. One chat reply takes about 4 calls, so that is roughly 300 replies a day. The MCP server and REST API don't use an LLM and have no such limit.
-- Chats go to Google or Groq. Google may use free-tier chats to improve its products, so don't type private details.
+- Chats go to Google or Groq. Google may use free-tier chats to improve its products, so don't type private details. With voice, the browser may send your audio to its own speech service (Chrome uses Google's).
 - Prices include tax and delivery is free, because the dataset has no fees.
 - Opening hours are shown but not enforced by default; the dataset's `is_open` flag is. See [DECISIONS.md](DECISIONS.md).

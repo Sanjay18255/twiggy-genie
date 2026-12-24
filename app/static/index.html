@@ -55,6 +55,8 @@ body:has(#app:not([hidden])) { height:100dvh; display:flex; flex-direction:colum
 .row { display:flex; flex-wrap:wrap; gap:8px }
 #send { display:flex; gap:10px; padding:14px 20px; border-top:1px solid var(--line); background:var(--card) }
 #send > div { display:flex; gap:10px; width:100%; max-width:720px; margin:0 auto }
+#mic { padding:9px 12px; line-height:0 }
+#mic.on { background:var(--bad); border-color:var(--bad); color:#fff }
 aside { border-left:1px solid var(--line); background:var(--card); padding:20px; overflow-y:auto }
 aside h2 { font-size:17px; margin:0 0 10px }
 aside section + section { margin-top:28px; padding-top:20px; border-top:1px solid var(--line) }
@@ -114,6 +116,7 @@ aside section + section { margin-top:28px; padding-top:20px; border-top:1px soli
     <div id="log" aria-live="polite"></div>
     <form id="send"><div>
       <input id="msg" maxlength="500" autocomplete="off" placeholder="Something spicy for two under ₹600" aria-label="Message Genie">
+      <button type="button" id="mic" aria-label="Speak your order" title="Speak your order" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
       <button class="main" id="go">Send</button>
     </div></form>
   </div>
@@ -184,7 +187,7 @@ async function enter(path, body) {
   catch (e) { $("authErr").textContent = e.message; }
   $("authGo").disabled = false;
 }
-function logout() { token = null; localStorage.removeItem("twiggy_token"); liveStop?.abort(); show(false); }
+function logout() { hush(); token = null; localStorage.removeItem("twiggy_token"); liveStop?.abort(); show(false); }
 $("out").onclick = logout;
 function show(inside) { $("auth").hidden = inside; $("app").hidden = $("out").hidden = $("fresh").hidden = !inside; if (!inside) $("who").textContent = ""; }
 
@@ -233,8 +236,9 @@ function describe(ev) {
 }
 
 $("send").onsubmit = e => { e.preventDefault(); const t = $("msg").value.trim(); if (t) send(t); };
-async function send(text) {
+async function send(text, spoken = false) {
   if (busy) return;
+  hush();
   busy = true; $("go").disabled = true; $("msg").value = "";
   document.querySelector(".hello")?.remove(); document.querySelector(".confirm")?.remove();
   mine(text);
@@ -255,6 +259,7 @@ async function send(text) {
         finished = true;
         sum.textContent = n ? `${n} step${n > 1 ? "s" : ""}, ${ev.seconds}s` : "";
         if (!n) trace.remove();
+        if (spoken) speak(out.textContent);
         if (ev.awaiting_yes) {
           const c = el("div", "row confirm"), y = el("button", "main", "Yes, place it"), no = el("button", "", "No");
           y.onclick = () => send("yes"); no.onclick = () => send("no"); c.append(y, no); $("log").append(c);
@@ -266,6 +271,39 @@ async function send(text) {
   } catch (e) { out.textContent += e.message; }
   finally { if (!finished) sum.textContent = n ? "Stopped early" : ""; busy = false; $("go").disabled = false; bottom(); $("msg").focus(); }
 }
+// ---- voice: the browser's own speech recognition and speech, so no extra service or key
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+function hush() { window.speechSynthesis?.cancel(); }
+function speak(text) {
+  if (!window.speechSynthesis) return;
+  hush();
+  const u = new SpeechSynthesisUtterance(text.replace(/₹\s?(\d+)/g, "$1 rupees").replace(/•/g, "").replace(/(\d+) × /g, "$1 ").replace(/\n+/g, ". "));
+  u.lang = "en-IN"; speechSynthesis.speak(u);
+}
+if (Recognition) {
+  const mic = $("mic"), box = $("msg"), hint = box.placeholder;
+  let ear = null;
+  const stop = () => { ear = null; mic.classList.remove("on"); mic.setAttribute("aria-label", "Speak your order"); box.placeholder = hint; };
+  mic.hidden = false;
+  mic.onclick = () => {
+    if (ear) return ear.stop();
+    if (busy) return;
+    hush();  // or the mic would hear Genie say "yes"
+    let heard = "", problem = "";
+    ear = new Recognition(); ear.lang = "en-IN"; ear.interimResults = true;
+    ear.onresult = e => { heard = [...e.results].map(r => r[0].transcript).join("").trim(); box.value = heard; };
+    ear.onerror = e => { problem = e.error; };
+    ear.onend = () => {
+      stop();
+      if (problem === "not-allowed" || problem === "service-not-allowed") box.placeholder = "Allow the microphone in your browser, or type here";
+      else if (heard) send(heard, true);
+      else if (problem !== "aborted") box.placeholder = "Didn't catch that. Tap the mic to try again";
+    };
+    mic.classList.add("on"); mic.setAttribute("aria-label", "Stop listening"); box.value = ""; box.placeholder = "Listening…";
+    try { ear.start(); } catch { stop(); }
+  };
+}
+
 $("fresh").onclick = async () => { if (busy) return; drawCart(await api("/chat", "DELETE")); $("log").replaceChildren(); hello(); };
 
 // ---- cart and live order
