@@ -104,3 +104,23 @@ def test_short_connection_drop_is_survived(monkeypatch, package):
     assert events[0] == ("text", "b")
     with pytest.raises(llm.LLMUnavailable):  # a long outage gives the friendly message, not a crash
         make(monkeypatch, {"a": drop, "b": drop})()
+
+
+def test_model_that_stops_half_way_is_replaced(monkeypatch):
+    monkeypatch.setattr(llm, "GEMINI_API_KEY", "test")
+    g = llm.GenieLLM()
+    g.models, g.backups = ["a", "b"], []
+
+    async def generate_content_stream(model, contents, config):
+        async def chunks():
+            yield types.GenerateContentResponse(candidates=[types.Candidate(content=types.Content(parts=[types.Part(text=model)]))])
+            if model == "a":
+                raise errors.ServerError(503, {"error": {"message": "overloaded"}})
+        return chunks()
+    g.client = NS(aio=NS(models=NS(generate_content_stream=generate_content_stream)))
+
+    async def go():
+        return [e async for e in g.stream("s", [], [])]
+    events = asyncio.run(go())
+    assert events[:3] == [("text", "a"), ("restart",), ("text", "b")]
+    assert [p.text for p in events[-1][1]] == ["b"]

@@ -258,7 +258,7 @@ async def _llm_loop(user_id, message, ctx, cart, limits, mcp: TwiggyMCP, call, l
 
     facts = Facts(system, message, *(t for _, t in ctx["history"]))
     facts.learn(cart)
-    rejected = 0
+    rejected, seen = 0, []
     try:
         llm = llm_factory()
         for step in range(MAX_STEPS):
@@ -267,7 +267,10 @@ async def _llm_loop(user_id, message, ctx, cart, limits, mcp: TwiggyMCP, call, l
                 system += "\nYou have no more tool calls. Tell the user now what you could not find and offer the best dishes you saw."
             parts, spoke, line, bad = [], False, "", None
             async for ev in llm.stream(system, contents, tools):
-                if ev[0] == "text":
+                if ev[0] == "restart":
+                    spoke, line, bad = False, "", None
+                    yield {"type": "replace"}
+                elif ev[0] == "text":
                     # Text goes out line by line, each one after its prices are checked against the tool results.
                     line += ev[1]
                     while "\n" in line and bad is None:
@@ -299,6 +302,8 @@ async def _llm_loop(user_id, message, ctx, cart, limits, mcp: TwiggyMCP, call, l
                     f"[Check by the app, not the user] This line has a dish or price that no tool returned: {bad[:200]!r}. "
                     "Search with the tools, then answer the user again using only what they return. Do not mention this check."))]))
                 continue
+            if requests and not tools:
+                break  # some models ask for a tool even when none is offered
             if not requests:
                 if not spoke:
                     yield {"type": "text", "text": "Sorry, I didn't catch that. Could you say it another way?"}
@@ -323,9 +328,15 @@ async def _llm_loop(user_id, message, ctx, cart, limits, mcp: TwiggyMCP, call, l
                     yield {"type": "cart", "cart": data}
                 result = {"result": _hide_unsafe(data, limits)} if ok else {"error": str(data)}
                 facts.learn(result)
+                if ok and fc.name == "search_restaurants":
+                    seen += [f"{d['name']} from {r['name']} - ₹{d['price']} (ETA {d['eta_minutes']} mins)"
+                             for r in result["result"]["results"] for d in r["dishes"]]
                 replies.append(types.Part(function_response=types.FunctionResponse(id=fc.id, name=fc.name, response=result)))
             contents.append(types.Content(role="user", parts=replies))
-        yield {"type": "text", "text": "That took more steps than I expected. Could you tell me the dish or cuisine you want?"}
+        # Out of steps without an answer: say so, with the safe dishes the searches did return.
+        options = "\n".join(f"{i}. {d}" for i, d in enumerate(list(dict.fromkeys(seen))[:3], 1))
+        yield {"type": "text", "text": "I couldn't find an exact match for that. " + (
+            f"The closest dishes I found:\n{options}" if options else "Which other dish or cuisine should I look for?")}
     except LLMUnavailable:
         yield {"type": "text", "text": "I can't reach my AI model right now. Your cart is safe, so please try again in a minute."}
 

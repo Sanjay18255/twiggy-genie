@@ -55,18 +55,18 @@ Clients that take a JSON config, such as Cursor:
 | Bonus: group orders, time or weather suggestions | Not built |
 
 ## Eval results
-All 40 of the organisers' sample intents, run end to end through the chat API on 24 Dec and checked against the raw dataset:
+All 40 of the organisers' sample intents, run end to end through the chat API on 25 Dec and checked against the raw dataset:
 
 | Metric | Result |
 |---|---|
-| Task success | 38/40 (95%) |
+| Task success | 37/40 (92%) |
 | Constraint violations (diet, allergen, price, order without a yes) | 0 |
-| Average tool calls per intent | 6.8 |
-| Reply time, median / 95th percentile | 4.3 s / 14.3 s |
-| Average cost per intent | $0.0034 at paid prices ($0 on the free tier) |
+| Average tool calls per intent | 7.2 |
+| Reply time, median / 95th percentile | 4.6 s / 14.5 s |
+| Average cost per intent | $0.0035 at paid prices ($0 on the free tier) |
 
-Both failures were one bug: the network dropped for a moment and Genie crashed instead of trying again. After the fix, those two intents passed on their own; the full set has not been rerun since.
-Earlier full runs scored 35/40 and 39/40. What failed and what changed is in [FAILURE_LOG.md](FAILURE_LOG.md); every request is listed in [eval/RESULTS.md](eval/RESULTS.md).
+Two failures had one cause: the main model stopped in the middle of a reply, and Genie gave up instead of asking the backup. In the third, nothing in the dataset fitted, but the model kept searching and never said so. Both causes are fixed and those three intents pass when run on their own; the full set has not been rerun since.
+Earlier full runs scored 35/40, 39/40 and 38/40. What failed and what changed is in [FAILURE_LOG.md](FAILURE_LOG.md); every request is listed in [eval/RESULTS.md](eval/RESULTS.md).
 
 ## Run locally
 Needs Python 3.13.

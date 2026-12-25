@@ -20,6 +20,10 @@ class FakeLLM:
     async def stream(self, system, contents, tools):
         self.seen.append((system, contents, [t["name"] for t in tools]))
         step = self.steps.pop(0)
+        if isinstance(step, tuple):  # (half a reply, the full reply from the next model)
+            yield ("text", step[0])
+            yield ("restart",)
+            step = step[1]
         if isinstance(step, str):
             yield ("text", step)
             parts = [types.Part(text=step)]
@@ -209,3 +213,15 @@ def test_last_step_answers_instead_of_searching(genie):
     search = [("search_restaurants", {"query": "zzz"})]
     r = genie()("a unicorn steak", *[search] * (agent.MAX_STEPS - 1), "I couldn't find that.")
     assert r["text"].endswith("I couldn't find that.") and r["llm"].seen[-1][2] == []
+
+
+def test_half_a_reply_is_replaced_by_the_next_model(genie):
+    r = genie()("what do you have?", ("First half,\nthen", "Tell me a cuisine."))
+    after = r["events"][[e["type"] for e in r["events"]].index("replace") + 1:]
+    assert "".join(e["text"] for e in after if e["type"] == "text") == "Tell me a cuisine."
+
+
+def test_model_that_never_stops_searching_still_gets_an_answer(genie):
+    r = genie()("a unicorn steak", *[[("search_restaurants", {"limit": 3})]] * agent.MAX_STEPS)
+    assert len(r["tools"]) == agent.MAX_STEPS - 1
+    assert "couldn't find an exact match" in r["text"] and "1. " in r["text"] and "₹" in r["text"]

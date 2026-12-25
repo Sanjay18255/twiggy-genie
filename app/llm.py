@@ -35,7 +35,8 @@ def _retryable(e: BaseException) -> bool:
 
 
 class GenieLLM:
-    """stream() yields ("text", str) while the model talks, then one ("final", parts, usage)."""
+    """stream() yields ("text", str) while the model talks, then one ("final", parts, usage).
+    ("restart",) means: forget the text so far, another model is starting the reply again."""
 
     def __init__(self):
         if not GEMINI_API_KEY and not GROQ_API_KEY:
@@ -110,8 +111,10 @@ class GenieLLM:
                 if not _retryable(e):
                     raise
                 log.warning("%s stopped half way: %s", model, type(e).__name__)
-                if spoke or not attempts:  # half a reply is already out; don't start a second one
+                if not attempts:
                     raise LLMUnavailable("The AI model stopped half way") from None
+                if spoke:
+                    yield ("restart",)  # half a reply is already out: clear it, then let the next model answer
                 continue
             yield ("final", parts, {"model": model,
                                     "input_tokens": getattr(usage, "prompt_token_count", 0) or 0,
