@@ -49,7 +49,7 @@ Clients that take a JSON config, such as Cursor:
 | M6 Evals | Done, all 40 intents |
 | G1 Streaming and tool trace | Done. Lines with a price appear once they have been checked |
 | G2 Preference memory | Basic: Genie is told the user's three most-ordered dishes |
-| G3 Live order tracking | Done, over SSE, next to the chat |
+| G3 Live order tracking | Done, over SSE. Each status change appears in the chat and in the order panel |
 | Bonus: Hinglish | Works in chat. No separate eval for it |
 | Bonus: voice ordering | Tap the mic and speak; Genie reads its reply aloud. Uses the browser's own speech features, so the mic button only shows in browsers that have them, such as Chrome. Tested with simulated speech |
 | Bonus: group orders, time or weather suggestions | Not built |

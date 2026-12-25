@@ -82,7 +82,7 @@ async def chat(body: ChatIn, request: Request, token: Token):
 
 @router.get("/chat")
 def history(token: Token):
-    return run(token, lambda s, u: [{"role": m.role, "text": m.text} for m in reversed(s.scalars(
+    return run(token, lambda s, u: [{"role": m.role, "text": m.text, "at": orders._utc(m.created_at).isoformat()} for m in reversed(s.scalars(
         select(ChatMessage).where(ChatMessage.user_id == u.id).order_by(ChatMessage.id.desc()).limit(40)).all())])
 
 
