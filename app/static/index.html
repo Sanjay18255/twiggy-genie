@@ -91,6 +91,7 @@ body:has(#app:not([hidden])) { height:100dvh; display:flex; flex-direction:colum
 .genie:empty { display:none }
 .placed { display:flex; gap:12px; align-items:center; background:var(--soft); border-radius:16px; padding:14px 18px; font-weight:600 }
 .placed::before { content:"✓"; flex:none; display:grid; place-items:center; width:30px; height:30px; border-radius:50%; background:var(--ok); color:#fff; font-weight:700 }
+.now { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; margin-bottom:12px } .hello .now button { display:grid; align-content:start; gap:2px; text-align:left; padding:14px 16px; border-radius:18px; background:#fff; border-color:var(--line); box-shadow:var(--lift); animation:rise .5s calc(var(--i)*.09s) backwards } .hello .now button:hover { transform:translateY(-4px) } .now b { font-size:18px; line-height:1.2 } .now span { color:var(--mute); font-weight:400; font-size:15px }
 .picks { white-space:normal; display:grid; gap:10px; justify-items:start }
 .pick { display:flex; align-items:center; gap:14px; width:100%; max-width:560px; padding:12px 16px; border-radius:16px; text-align:left; box-shadow:var(--lift) } .pick b { flex:none; display:grid; place-items:center; width:32px; height:32px; border-radius:50%; background:var(--gold) } .pick:not(:disabled):hover { transform:translateX(6px); background:var(--soft) } .pick:disabled { opacity:.65; box-shadow:none }
 #log.live .pick { animation:rise .45s calc(var(--i)*.08s) backwards }
@@ -136,6 +137,7 @@ dialog::backdrop { background:rgb(9 34 25 / .6) } dialog form { display:grid; ga
 @media (max-width:860px) {
   .hero { display:block; padding-top:20px } .hero h1 { margin-top:22px } .hero p { font-size:17px } .typed { font-size:16px } .stage { position:relative; left:auto; bottom:auto; width:min(112%,560px); margin:6px 0 -46px -4% } .hero { display:flex; flex-direction:column } .copy { order:-1 } .panel { justify-self:auto; align-self:center; padding:24px 20px }
   .b1 { left:auto; right:3%; top:12px; --w:56px } .b2 { left:auto; right:2%; top:300px; --w:52px } .b3,.b4,.b5,.b6 { display:none }
+  .now { grid-template-columns:1fr }
   .story { grid-template-columns:1fr } .phone { padding:18px } .facts button { width:100% }
   #app { grid-template-columns:1fr } #who { display:none }
   #bar { padding:8px 12px; gap:6px } #bar .brand { margin-right:auto; font-size:18px; gap:7px } #bar .brand i { display:none } #bar button { padding:0 11px }
@@ -400,12 +402,23 @@ async function start() {
   if (active) follow(active.order_id);
   bottom(); $("msg").focus(); $("log").classList.add("live");
 }
-function hello() {
-  const h = el("div", "hello"), art = document.querySelector(".hero .thali").cloneNode(true);
-  h.append(art, el("h2", "", "What would you like to eat?"), el("p", "", "Ask in English or Hinglish. Genie shows you the full order before placing it."));
-  const r = el("div", "row");
-  for (const t of ["Order something spicy under 300", "Dinner for two under 600", "Kuch light khana chahiye"]) { const b = el("button", "", t); b.onclick = () => send(t); r.append(b); }
+async function hello() {
+  const h = el("div", "hello"), art = document.querySelector(".hero .thali").cloneNode(true), title = el("h2", "", "What would you like to eat?");
+  h.append(art, title, el("p", "", "Ask in English or Hinglish. Genie shows you the full order before placing it."));
+  const r = el("div", "row"), ask = (box, label, text = label) => { const b = el("button", "", label); b.onclick = () => send(text); box.append(b); return b; };
+  for (const t of ["Order something spicy under 300", "Dinner for two under 600", "Kuch light khana chahiye"]) ask(r, t);
   h.append(r); $("log").append(h);
+  const now = await api("/suggestions").catch(() => null);  // extras for this time of day; the page is fine without them
+  if (!now || !h.isConnected) return;
+  if (now.has_orders) r.prepend(ask(r, "Order my usual"));
+  if (!now.dishes.length) return;
+  title.textContent = now.title;
+  const cards = el("div", "now");
+  now.dishes.forEach((d, i) => {
+    const b = ask(cards, "", `Order ${d.dish} from ${d.restaurant}`); b.style.setProperty("--i", i);
+    b.append(el("b", "", d.dish), el("span", "", d.restaurant), el("span", "", `₹${d.price} · ${d.eta_minutes} min`));
+  });
+  r.before(cards);
 }
 // Shows an order preview as a card and a placed order as a banner. Anything else stays plain text.
 function genie(box, text) {

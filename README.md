@@ -48,11 +48,12 @@ Clients that take a JSON config, such as Cursor:
 | M5 Guardrails in code | Done |
 | M6 Evals | Done, all 40 intents |
 | G1 Streaming and tool trace | Done. Lines with a price appear once they have been checked |
-| G2 Preference memory | Basic: Genie is told the user's three most-ordered dishes |
+| G2 Preference memory | Genie is told the user's three most-ordered dishes, and a new chat offers "Order my usual" |
 | G3 Live order tracking | Done, over SSE. Each status change appears in the chat and in the order panel |
 | Bonus: Hinglish | Works in chat. No separate eval for it |
 | Bonus: voice ordering | Tap the mic and speak; Genie reads its reply aloud. Uses the browser's own speech features, so the mic button only shows in browsers that have them, such as Chrome. Tested with simulated speech |
-| Bonus: group orders, time or weather suggestions | Not built |
+| Bonus: suggestions by time of day | A new chat opens with dishes for breakfast, lunch, snacks, dinner or late night, picked from what is open, safe for the user and within budget. No weather |
+| Bonus: group orders | Not built |
 
 ## Eval results
 All 40 of the organisers' sample intents, run end to end through the chat API on 25 Dec and checked against the raw dataset:

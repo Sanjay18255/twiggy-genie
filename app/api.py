@@ -10,7 +10,7 @@ from app.models import User
 from app.seed import TEST_PROFILES
 from app.security import check_password, hash_password, issue_token, user_for_token
 from app.services import cart as cart_svc
-from app.services import catalog, orders, profile
+from app.services import catalog, orders, profile, suggest
 from app.services.errors import ServiceError
 from app.services.geo import address_point, normalise_city
 from app.services.guardrails import normalise_allergens, normalise_diet
@@ -163,6 +163,11 @@ def search(token: Token, query: str | None = None, cuisine: str | None = None, v
 @router.get("/restaurants/{restaurant_id}/menu")
 def menu(restaurant_id: str, token: Token, only_allowed: bool = False):
     return run(token, catalog.menu, restaurant_id, only_allowed=only_allowed)
+
+
+@router.get("/suggestions")
+def suggestions(token: Token) -> dict:
+    return run(token, suggest.suggestions)
 
 
 class AddIn(BaseModel):
